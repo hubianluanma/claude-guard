@@ -1,0 +1,18 @@
+# 复制本文件为 config，和 claude-guard、sensitive_words.txt 放在同一目录。
+# 修改后需要重启进程才生效。
+
+# new-api 网关地址，不要末尾斜杠
+UPSTREAM=http://127.0.0.1:3000
+
+# 只监听本机。不要改成 0.0.0.0，除非你清楚自己在对局域网开放。
+HOST=127.0.0.1
+PORT=8787
+
+# 敏感词文件。相对路径相对于本配置文件所在目录。
+WORDS=sensitive_words.txt
+
+# 可选。true 时英文区分大小写，默认忽略大小写。
+CASE_SENSITIVE=false
+
+# 可选。false 时英文词不再要求词边界（cat 会命中 category）。
+WORD_BOUNDARY=true
