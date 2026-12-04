@@ -1,40 +1,42 @@
+English | [中文](README.zh.md)
+
 # Claude Guard Proxy
 
-夹在 Claude Code 和 new-api 网关之间的本地敏感词改写代理。一个二进制，外加 `config` 和敏感词文件。
+A local proxy between Claude Code and a new-api style gateway. One binary, plus a config file and a word list.
 
 ```
-Claude Code ──► 本代理(127.0.0.1:8787) ──► new-api 网关 ──► Claude
-                     │                          │
-                出站：原词→占位符          网关只看到占位符，永远不触发敏感词
-                入站：占位符→原词          你本地的对话完全无感
+Claude Code ──► this proxy (127.0.0.1:8787) ──► API gateway ──► Claude
+                     │                              │
+                outbound: word → placeholder   the gateway only sees placeholders
+                inbound: placeholder → word    the local chat looks unchanged
 ```
 
-## 为什么这能解决「模型手误发敏感词」
+## Why this works
 
-- 词表只存在于本地文件，模型从头到尾看不到原词，不存在「越禁越说」的反向激活。不要把词表写进 CLAUDE.md 或 system prompt。
-- 改写发生在请求离开本机之前，覆盖用户输入、system prompt、多轮历史、工具参数和工具结果。
-- 占位符（如 `⟦SG1⟧`）对网关无害，响应回到本机后再逐字还原。
-- 多轮对话不会泄漏：客户端把还原后的原词作为历史再发出来时，出站会再次掩码。
+- The word list stays in a local file. The model never sees the original words, so listing them in a prompt cannot prime it to repeat them. Do not put the list in `CLAUDE.md` or the system prompt.
+- Rewriting happens before the request leaves the machine. It covers user input, the system prompt, prior turns, tool arguments, and tool results.
+- Placeholders such as `⟦SG1⟧` are harmless to the gateway. They are restored locally on the way back.
+- Later turns stay covered. When the client sends the restored words back as history, the outbound pass masks them again.
 
-## 匹配规则
+## Matching
 
-- 中文词：子串匹配，长词优先（「敏感词AB」先于「敏感词A」，不会截断）
-- 英文/数字词：默认忽略大小写，并要求 ASCII 词边界
-  - `cat` 不会误伤 `category`
-  - 「于cat……」这种中英混排能命中
-  - `cat_cat` 视为一个词，不会拆开
+- Chinese words match as substrings, longest first. `敏感词AB` is applied before `敏感词A`, so the shorter word does not cut the longer one apart.
+- English and numeric words are case-insensitive by default and require an ASCII word boundary.
+  - `cat` does not match `category`
+  - a mixed string such as `于cat……` still matches
+  - `cat_cat` is one token and is not split
 
-会改写的请求：`POST` 且路径以 `/v1/messages` 或 `/v1/messages/count_tokens` 结尾。其它路径原样转发。
+Rewriting applies to `POST` requests whose path ends in `/v1/messages` or `/v1/messages/count_tokens`. Every other path is forwarded unchanged.
 
-## 目录里放这三个文件
+## Three files
 
 ```
-claude-guard              二进制
-config                    从 config.example 复制
-sensitive_words.txt       一行一个敏感词，# 开头是注释
+claude-guard              binary
+config                    copied from config.example
+sensitive_words.txt       one word per line, # starts a comment
 ```
 
-`config` 示例：
+Example `config`:
 
 ```
 UPSTREAM=http://127.0.0.1:3000
@@ -43,41 +45,43 @@ PORT=8787
 WORDS=sensitive_words.txt
 ```
 
-`UPSTREAM` 是 new-api 网关地址，不要末尾 `/`。`WORDS` 用相对路径时，相对于 `config` 所在目录，不跟当前工作目录走。
+`UPSTREAM` is the gateway address, without a trailing `/`. A relative `WORDS` path is resolved from the directory that contains `config`, not from the current working directory.
 
-## 编译
+## Build
 
-在要运行它的机器上：
+Install Rust before building. `cargo` must be on your `PATH`. [rustup](https://rustup.rs/) is the usual way to install it.
+
+On the machine that will run it:
 
 ```bash
 cargo build --release
 cp target/release/claude-guard .
 cp config.example config
-# 编辑 config 里的 UPSTREAM，以及 sensitive_words.txt
+# edit UPSTREAM in config, and edit sensitive_words.txt
 ```
 
-## 启动
+## Run
 
 ```bash
 ./claude-guard
 ```
 
-不带参数时，先找二进制旁边的 `config`，再找当前目录的 `config`。也可以指定路径：
+With no arguments, it looks for `config` next to the binary, then in the current directory. A path can also be given explicitly:
 
 ```bash
 ./claude-guard /opt/guard/config
 ```
 
-然后把 Claude Code 的接口地址改成 `http://127.0.0.1:8787`（CC-Switch，或 `.claude/settings.json` 里的 `ANTHROPIC_BASE_URL`）。密钥仍是原来的 new-api 密钥，代理会原样转发。改 `config` 或词表后，重启进程才生效。
+Point Claude Code at `http://127.0.0.1:8787`, either through CC-Switch or through `ANTHROPIC_BASE_URL` in `.claude/settings.json`. Keep the existing gateway credential. The proxy forwards it and does not store it. Restart the process after changing `config` or the word list.
 
-## 常驻运行（systemd）
+## Run under systemd
 
 ```bash
 sudo mkdir -p /opt/guard
 sudo cp claude-guard config sensitive_words.txt /opt/guard/
 ```
 
-`/etc/systemd/system/claude-guard.service`：
+`/etc/systemd/system/claude-guard.service`:
 
 ```ini
 [Unit]
@@ -100,29 +104,29 @@ systemctl status claude-guard
 journalctl -u claude-guard -f
 ```
 
-## 验证是否生效
+## Check that it works
 
-1. 日志出现 `POST /v1/messages` 且 Claude Code 不再因网关敏感词中断。
-2. 让 Claude 输出一个词表里的词，本地能正常看到原文，说明出站掩码和入站还原都在工作。
-3. 日志里 `masked=True` 表示这次请求命中了改写。启动日志里的「加载 N 个敏感词」应为 N > 0。
+1. The log shows `POST /v1/messages`, and Claude Code no longer stops because the gateway rejected a sensitive word.
+2. Ask Claude to print a word from the list. Seeing the original word locally means both the outbound mask and the inbound restore are working.
+3. `masked=True` in the log means this request was rewritten. The startup line `加载 N 个敏感词` should show N > 0.
 
-## 配置项
+## Config
 
-| 配置 | 默认 | 说明 |
+| Key | Default | Meaning |
 |---|---|---|
-| `UPSTREAM` | 必填 | new-api 网关地址，不带末尾 `/` |
-| `WORDS` | `sensitive_words.txt` | 敏感词文件，一行一词 |
-| `PORT` | `8787` | 监听端口 |
-| `HOST` | `127.0.0.1` | 只监听本机。不要对公网开放 |
-| `CASE_SENSITIVE` | `false` | `true` 时英文区分大小写 |
-| `WORD_BOUNDARY` | `true` | `false` 时英文词不加词边界 |
+| `UPSTREAM` | required | gateway address, without a trailing `/` |
+| `WORDS` | `sensitive_words.txt` | word list, one word per line |
+| `PORT` | `8787` | listen port |
+| `HOST` | `127.0.0.1` | loopback only. Do not expose this on the public internet |
+| `CASE_SENSITIVE` | `false` | when `true`, English matching is case-sensitive |
+| `WORD_BOUNDARY` | `true` | when `false`, English words do not require a word boundary |
 
-## 行为说明
+## Behavior
 
-- 日志只记时间、路径和是否命中，不记正文。时间是 UTC。
-- 监听非回环地址时会打一条警告。
-- 上游走配置里的地址，不读取 `HTTP_PROXY`。
-- 流式响应按行还原。上游 10 分钟没有任何数据才断开。
-- 请求体和一次性 JSON 响应上限 64MB。
-- HTTPS 上游使用内置根证书。网关如果是自签名证书，当前不会跳过校验。
-- 网关若扫描图片里的文字，本代理管不到，只处理文本。
+- Logs record time, path, and whether a request was masked. They do not record the body. Timestamps are UTC.
+- Binding to a non-loopback address prints a warning.
+- The upstream address comes from `config`. `HTTP_PROXY` is ignored.
+- Streaming responses are restored line by line. A stream is closed after 10 minutes with no data from the upstream.
+- Request bodies and buffered JSON responses are limited to 64MB.
+- HTTPS upstreams use the built-in root certificates. Self-signed certificates are not accepted.
+- Text inside images is out of scope. Only text is rewritten.
