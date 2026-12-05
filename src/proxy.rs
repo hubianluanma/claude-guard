@@ -30,10 +30,10 @@ impl Proxy {
             .redirect(reqwest::redirect::Policy::none())
             .no_proxy()
             .connect_timeout(Duration::from_secs(30))
-            // 总时长只做兜底。流式响应的空闲断开由每次读取的 READ_IDLE 控制。
+            // Overall timeout is a backstop; stream idle disconnect uses READ_IDLE per read.
             .timeout(Duration::from_secs(24 * 60 * 60))
             .build()
-            .map_err(|err| format!("创建 HTTP 客户端失败: {err}"))?;
+            .map_err(|err| format!("failed to create HTTP client: {err}"))?;
         Ok(Self {
             upstream,
             guard,
@@ -82,7 +82,7 @@ async fn handle(State(proxy): State<Proxy>, req: Request) -> Response<Body> {
                 );
                 outgoing = Bytes::from(masked);
             }
-            Err(()) => log::warn("请求体不是 JSON，原样转发"),
+            Err(()) => log::warn("request body is not JSON; forwarding as-is"),
         }
     } else {
         log::info(&format!("→ {method} {path} (passthrough)"));
@@ -99,11 +99,11 @@ async fn handle(State(proxy): State<Proxy>, req: Request) -> Response<Body> {
     let resp = match tokio::time::timeout(READ_IDLE, pending).await {
         Ok(Ok(resp)) => resp,
         Ok(Err(err)) => {
-            log::error(&format!("上游请求失败 {path}: {err}"));
+            log::error(&format!("upstream request failed {path}: {err}"));
             return text_response(StatusCode::BAD_GATEWAY, "bad gateway");
         }
         Err(_) => {
-            log::error(&format!("上游请求超时 {path}"));
+            log::error(&format!("upstream request timed out {path}"));
             return text_response(StatusCode::GATEWAY_TIMEOUT, "gateway timeout");
         }
     };
@@ -140,12 +140,12 @@ async fn read_limited(body: Body) -> Result<Bytes, &'static str> {
     let mut data = Vec::new();
     let mut body = std::pin::pin!(body);
     while let Some(frame) = body.as_mut().frame().await {
-        let frame = frame.map_err(|_| "读取请求体失败")?;
+        let frame = frame.map_err(|_| "failed to read request body")?;
         let Ok(bytes) = frame.into_data() else {
             continue;
         };
         if data.len().saturating_add(bytes.len()) > MAX_BODY {
-            return Err("请求体超过 64MB");
+            return Err("request body exceeds 64MB");
         }
         data.extend_from_slice(&bytes);
     }
@@ -211,7 +211,7 @@ async fn finish_json(
     let data = match read_upstream(&mut resp).await {
         Ok(data) => data,
         Err(err) => {
-            log::error(&format!("读取上游响应失败: {err}"));
+            log::error(&format!("failed to read upstream response: {err}"));
             return text_response(StatusCode::BAD_GATEWAY, "bad gateway");
         }
     };
@@ -219,7 +219,7 @@ async fn finish_json(
         Ok(text) => match jsonrewrite::map_strings(text, |value| guard.unmask(value)) {
             Ok(rewritten) => Bytes::from(rewritten),
             Err(()) => {
-                log::warn("响应 JSON 无法还原，原样返回");
+                log::warn("response JSON could not be restored; returning as-is");
                 data
             }
         },
@@ -241,7 +241,7 @@ fn stream_sse(
         let mut buf = Vec::new();
         loop {
             if buf.len() > MAX_BODY {
-                log::error("SSE 行超过 64MB");
+                log::error("SSE line exceeds 64MB");
                 let _ = tx
                     .send(Err(std::io::Error::new(
                         std::io::ErrorKind::InvalidData,
@@ -266,12 +266,12 @@ fn stream_sse(
                     return;
                 }
                 Ok(Err(err)) => {
-                    log::error(&format!("读取上游流失败: {err}"));
+                    log::error(&format!("failed to read upstream stream: {err}"));
                     let _ = tx.send(Err(std::io::Error::other(err.to_string()))).await;
                     return;
                 }
                 Err(_) => {
-                    log::error("上游流空闲超时");
+                    log::error("upstream stream idle timeout");
                     let _ = tx
                         .send(Err(std::io::Error::new(
                             std::io::ErrorKind::TimedOut,
@@ -322,12 +322,12 @@ fn stream_raw(
                 }
                 Ok(Ok(None)) => return,
                 Ok(Err(err)) => {
-                    log::error(&format!("读取上游响应失败: {err}"));
+                    log::error(&format!("failed to read upstream response: {err}"));
                     let _ = tx.send(Err(std::io::Error::other(err.to_string()))).await;
                     return;
                 }
                 Err(_) => {
-                    log::error("上游响应空闲超时");
+                    log::error("upstream response idle timeout");
                     let _ = tx
                         .send(Err(std::io::Error::new(
                             std::io::ErrorKind::TimedOut,
@@ -350,13 +350,13 @@ async fn read_upstream(resp: &mut reqwest::Response) -> Result<Bytes, String> {
         match tokio::time::timeout(READ_IDLE, resp.chunk()).await {
             Ok(Ok(Some(chunk))) => {
                 if data.len().saturating_add(chunk.len()) > MAX_BODY {
-                    return Err("响应体超过 64MB".into());
+                    return Err("response body exceeds 64MB".into());
                 }
                 data.extend_from_slice(&chunk);
             }
             Ok(Ok(None)) => return Ok(Bytes::from(data)),
             Ok(Err(err)) => return Err(err.to_string()),
-            Err(_) => return Err("上游读取超时".into()),
+            Err(_) => return Err("upstream read timed out".into()),
         }
     }
 }

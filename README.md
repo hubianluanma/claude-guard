@@ -108,7 +108,7 @@ journalctl -u claude-guard -f
 
 1. The log shows `POST /v1/messages`, and Claude Code no longer stops because the gateway rejected a sensitive word.
 2. Ask Claude to print a word from the list. Seeing the original word locally means both the outbound mask and the inbound restore are working.
-3. `masked=True` in the log means this request was rewritten. The startup line `加载 N 个敏感词` should show N > 0.
+3. `masked=True` in the log means this request was rewritten. The startup line `loaded N sensitive words` should show N > 0.
 
 ## Config
 

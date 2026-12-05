@@ -1,18 +1,18 @@
-# 复制本文件为 config，和 claude-guard、sensitive_words.txt 放在同一目录。
-# 修改后需要重启进程才生效。
+# Copy this file to `config` and keep it next to claude-guard and sensitive_words.txt.
+# Restart the process after changes.
 
-# new-api 网关地址，不要末尾斜杠
+# new-api gateway URL, no trailing slash
 UPSTREAM=http://127.0.0.1:3000
 
-# 只监听本机。不要改成 0.0.0.0，除非你清楚自己在对局域网开放。
+# Listen on localhost only. Do not use 0.0.0.0 unless you intend to expose the LAN.
 HOST=127.0.0.1
 PORT=8787
 
-# 敏感词文件。相对路径相对于本配置文件所在目录。
+# Sensitive-word file. Relative paths are resolved from this config file's directory.
 WORDS=sensitive_words.txt
 
-# 可选。true 时英文区分大小写，默认忽略大小写。
+# Optional. true = case-sensitive English matching; default is case-insensitive.
 CASE_SENSITIVE=false
 
-# 可选。false 时英文词不再要求词边界（cat 会命中 category）。
+# Optional. false = no English word boundary (cat also matches category).
 WORD_BOUNDARY=true

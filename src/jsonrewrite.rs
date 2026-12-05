@@ -1,4 +1,4 @@
-/// 只改写 JSON 字符串值。键、数字、空白以外的结构原样保留语义，数字按原文拷贝。
+/// Rewrite JSON string values only. Keys, numbers, and other structure stay intact; numbers are copied verbatim.
 pub fn map_strings(input: &str, mut f: impl FnMut(&str) -> String) -> Result<String, ()> {
     let mut i = 0;
     let mut out = String::with_capacity(input.len());

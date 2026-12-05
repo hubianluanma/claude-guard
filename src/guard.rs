@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 
-/// 本地词表和占位符的双向映射。词表不离开这台机器。
+/// Bidirectional map between local word list and placeholders. Words never leave this machine.
 pub struct WordGuard {
     words: Vec<String>,
     maskers: Vec<Masker>,
@@ -22,11 +22,11 @@ impl WordGuard {
         word_boundary: bool,
     ) -> Result<Self, String> {
         let text = fs::read_to_string(path)
-            .map_err(|err| format!("无法读取词表 {}: {err}", path.display()))?;
+            .map_err(|err| format!("failed to read word list {}: {err}", path.display()))?;
         let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
         let words = load_words(text);
         if words.is_empty() {
-            return Err(format!("敏感词列表为空，请检查 {}", path.display()));
+            return Err(format!("sensitive word list is empty: {}", path.display()));
         }
         Ok(Self::new(words, !case_sensitive, word_boundary))
     }
@@ -126,7 +126,7 @@ pub fn load_words(text: &str) -> Vec<String> {
             words.push(word.to_string());
         }
     }
-    // 长词优先，相同长度保持文件中的先后顺序，避免短词截断长词。
+    // Longest first; same length keeps file order so short words do not cut longer ones.
     words.sort_by(|a, b| b.chars().count().cmp(&a.chars().count()));
     words
 }
@@ -244,7 +244,7 @@ mod tests {
     use super::*;
 
     fn sample() -> WordGuard {
-        // 与旧 Python 版同一批词、同一排序：长词在前，同长度按出现顺序。
+        // Same words/order as the old Python build: longest first, then appearance order.
         let words = load_words("cat\n敏感词AB\n敏感词A\nCat\n# comment\n\n  \n");
         WordGuard::new(words, true, true)
     }

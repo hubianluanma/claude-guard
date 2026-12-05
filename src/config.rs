@@ -4,13 +4,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 const USAGE: &str = "\
-用法: claude-guard [config路径]
+Usage: claude-guard [config-path]
 
-不带参数时依次查找：
-  1. 二进制同目录的 config
-  2. 当前目录的 config
+Without arguments, looks for config in this order:
+  1. config next to the binary
+  2. config in the current directory
 
-配置项见 config.example。改完配置或词表后重启进程。";
+See config.example for keys. Restart after changing config or the word list.";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
@@ -32,7 +32,7 @@ pub fn parse_cli() -> Result<Cli, String> {
     let explicit = match args.next() {
         Some(arg) if arg == "-h" || arg == "--help" => return Ok(Cli::Help),
         Some(arg) if arg.starts_with('-') => {
-            return Err(format!("未知参数 {arg}\n{USAGE}"));
+            return Err(format!("unknown argument {arg}\n{USAGE}"));
         }
         Some(arg) => {
             if args.next().is_some() {
@@ -56,7 +56,7 @@ fn find_config(explicit: Option<String>) -> Result<PathBuf, String> {
         if path.is_file() {
             return Ok(path);
         }
-        return Err(format!("找不到配置文件 {raw}"));
+        return Err(format!("config file not found: {raw}"));
     }
     if let Ok(exe) = env::current_exe() {
         if let Some(dir) = exe.parent() {
@@ -70,12 +70,12 @@ fn find_config(explicit: Option<String>) -> Result<PathBuf, String> {
     if cwd.is_file() {
         return Ok(cwd);
     }
-    Err("找不到 config。把 config 放在二进制旁边，或执行 claude-guard /path/to/config\n示例见 config.example".into())
+    Err("config not found. Place config next to the binary, or run claude-guard /path/to/config\nSee config.example".into())
 }
 
 pub fn load_file(path: &Path) -> Result<Settings, String> {
     let text = fs::read_to_string(path)
-        .map_err(|err| format!("无法读取配置 {}: {err}", path.display()))?;
+        .map_err(|err| format!("failed to read config {}: {err}", path.display()))?;
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
     let mut values: HashMap<String, String> = HashMap::new();
     for (lineno, line) in text.lines().enumerate() {
@@ -85,14 +85,14 @@ pub fn load_file(path: &Path) -> Result<Settings, String> {
         }
         let Some((key, value)) = line.split_once('=') else {
             return Err(format!(
-                "{}:{} 缺少等号。配置写成 KEY=VALUE，# 开头是注释",
+                "{}:{} missing '='; use KEY=VALUE, lines starting with # are comments",
                 path.display(),
                 lineno + 1
             ));
         };
         let key = key.trim();
         if key.is_empty() {
-            return Err(format!("{}:{} 配置项名为空", path.display(), lineno + 1));
+            return Err(format!("{}:{} empty config key", path.display(), lineno + 1));
         }
         values.insert(key.to_string(), value.trim().to_string());
     }
@@ -103,7 +103,7 @@ pub fn load_file(path: &Path) -> Result<Settings, String> {
             "UPSTREAM" | "HOST" | "PORT" | "WORDS" | "CASE_SENSITIVE" | "WORD_BOUNDARY"
         ) {
             return Err(format!(
-                "未知配置项 {key}。可用项：UPSTREAM、HOST、PORT、WORDS、CASE_SENSITIVE、WORD_BOUNDARY"
+                "unknown config key {key}. Allowed: UPSTREAM, HOST, PORT, WORDS, CASE_SENSITIVE, WORD_BOUNDARY"
             ));
         }
     }
@@ -111,7 +111,7 @@ pub fn load_file(path: &Path) -> Result<Settings, String> {
     let upstream = values
         .get("UPSTREAM")
         .filter(|v| !v.is_empty())
-        .ok_or_else(|| format!("{} 缺少 UPSTREAM", path.display()))?;
+        .ok_or_else(|| format!("{} missing UPSTREAM", path.display()))?;
     let upstream = normalize_upstream(upstream)?;
 
     let host = values
@@ -122,7 +122,7 @@ pub fn load_file(path: &Path) -> Result<Settings, String> {
     let port = match values.get("PORT") {
         Some(raw) => raw
             .parse::<u16>()
-            .map_err(|_| format!("PORT 不是有效端口: {raw}"))?,
+            .map_err(|_| format!("PORT is not a valid port: {raw}"))?,
         None => 8787,
     };
     let case_sensitive = match values.get("CASE_SENSITIVE") {
@@ -161,14 +161,14 @@ pub fn load_file(path: &Path) -> Result<Settings, String> {
 fn normalize_upstream(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim().trim_end_matches('/');
     if !(trimmed.starts_with("http://") || trimmed.starts_with("https://")) {
-        return Err("UPSTREAM 需要以 http:// 或 https:// 开头".into());
+        return Err("UPSTREAM must start with http:// or https://".into());
     }
     let host = trimmed
         .split_once("://")
         .map(|(_, rest)| rest)
         .unwrap_or("");
     if host.is_empty() {
-        return Err("UPSTREAM 缺少主机名".into());
+        return Err("UPSTREAM is missing a hostname".into());
     }
     Ok(trimmed.to_string())
 }
@@ -177,7 +177,7 @@ fn parse_bool(key: &str, raw: &str) -> Result<bool, String> {
     match raw.to_ascii_lowercase().as_str() {
         "1" | "true" | "yes" | "on" => Ok(true),
         "0" | "false" | "no" | "off" => Ok(false),
-        _ => Err(format!("{key} 只能是 true 或 false，当前是 {raw}")),
+        _ => Err(format!("{key} must be true or false, got {raw}")),
     }
 }
 
@@ -195,11 +195,13 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn temp_config(body: &str) -> (PathBuf, PathBuf) {
+        static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let dir = env::temp_dir().join(format!("claude-guard-cfg-{nanos}"));
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = env::temp_dir().join(format!("claude-guard-cfg-{nanos}-{n}"));
         fs::create_dir_all(&dir).unwrap();
         let path = dir.join("config");
         fs::write(&path, body).unwrap();

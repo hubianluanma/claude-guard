@@ -108,7 +108,7 @@ journalctl -u claude-guard -f
 
 1. 日志出现 `POST /v1/messages` 且 Claude Code 不再因网关敏感词中断。
 2. 让 Claude 输出一个词表里的词，本地能正常看到原文，说明出站掩码和入站还原都在工作。
-3. 日志里 `masked=True` 表示这次请求命中了改写。启动日志里的「加载 N 个敏感词」应为 N > 0。
+3. 日志里 `masked=True` 表示这次请求命中了改写。启动日志里的 `loaded N sensitive words` 应为 N > 0。
 
 ## 配置项
 

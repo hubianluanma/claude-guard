@@ -31,7 +31,7 @@ fn stamp() -> String {
     )
 }
 
-/// Howard Hinnant 的 civil_from_days，输入是 Unix epoch 起的天数，输出 UTC 年月日。
+/// Howard Hinnant's civil_from_days: days since Unix epoch → UTC year/month/day.
 fn civil_from_days(days: i64) -> (i64, u32, u32) {
     let z = days + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;

@@ -1,5 +1,5 @@
-# 敏感词列表：一行一个，# 开头是注释
-# 支持中英文，英文默认忽略大小写并带词边界
-# 示例（替换成你自己的词表）：
-# 例词一
-# 例词二
+# Sensitive word list: one word per line; lines starting with # are comments
+# Chinese and English are supported. English is case-insensitive with word boundaries by default.
+# Examples (replace with your own list):
+# example-one
+# example-two
